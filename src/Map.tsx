@@ -23,31 +23,34 @@ import {
 } from "./model";
 export const icons = [Network, BrainCircuit, Cloud, Database, ShieldCheck];
 export const title = (id: number) =>
-  id < 200
+  id < people.length
     ? people[id].name
-    : id < 205
-      ? groups[id - 200]
-      : id < 245
-        ? skills[id - 205]
-        : initiatives[id - 245].name;
+    : id < people.length + groups.length
+      ? groups[id - people.length]
+      : id < people.length + groups.length + 40
+        ? skills[id - (people.length + groups.length)]
+        : initiatives[id - (people.length + groups.length + 40)].name;
 export const kind = (id: number) =>
-  id < 50
+  people[id]?.mentor
     ? "Mentor"
-    : id < 200
+    : id < people.length
       ? "Engineer"
-      : id < 205
+      : id < people.length + groups.length
         ? "Community"
-        : id < 245
+        : id < people.length + groups.length + 40
           ? "Skill"
           : "Initiative";
 export const related = (id: number, p: Person) =>
-  id < 200
+  id < people.length
     ? id === p.id
-    : id < 205
-      ? p.g === id - 200
-      : id < 245
-        ? !!p.ability[id - 205] || p.goal === id - 205
-        : initiatives[id - 245].members.includes(p.id);
+    : id < people.length + groups.length
+      ? p.g === id - people.length
+      : id < people.length + groups.length + 40
+        ? !!p.ability[id - (people.length + groups.length)] ||
+          p.goal === id - (people.length + groups.length)
+        : initiatives[
+            id - (people.length + groups.length + 40)
+          ].members.includes(p.id);
 type Props = {
   list: Person[];
   current: number;
@@ -78,8 +81,12 @@ export function MapView({ list, current, choose, mode, phone, route }: Props) {
   }, []);
   const reset = () => control.transform(select(ref.current!), zoomIdentity);
   useEffect(() => {
-    if (!phone && current >= 200 && current < 205) {
-      const [x, y] = centers[current - 200];
+    if (
+      !phone &&
+      current >= people.length &&
+      current < people.length + groups.length
+    ) {
+      const [x, y] = centers[current - people.length];
       control.transform(
         select(ref.current!),
         zoomIdentity
@@ -109,21 +116,29 @@ export function MapView({ list, current, choose, mode, phone, route }: Props) {
         [873, 371],
         [1098, 199],
       ];
+  if (groups.length > 5)
+    groups.forEach((_, g) => {
+      centers[g] = phone
+        ? [g % 2 ? 245 : 100, 90 + (g * 340) / (groups.length - 1)]
+        : [145 + (g * 990) / (groups.length - 1), g % 2 ? 370 : 175];
+    });
   const nodes: { id: number; x: number; y: number }[] = [],
     edges: [number, number][] = [];
   const expanded = current >= 0 && !phone;
   const rec =
-    current >= 0 && current < 200
+    current >= 0 && current < people.length
       ? recommend(people[current]).map((r) => r.m.id)
       : [];
   const visible = list.filter(
     (p) =>
       !phone &&
       (p.mentor ||
-        (list.length < 200 && current < 0) ||
+        (list.length < people.length && current < 0) ||
         (expanded && related(current, p)) ||
         route.includes(p.id) ||
-        (current >= 0 && current < 200 && graphRelated(current, p.id))),
+        (current >= 0 &&
+          current < people.length &&
+          graphRelated(current, p.id))),
   );
   function graphRelated(a: number, b: number) {
     return (
@@ -137,7 +152,7 @@ export function MapView({ list, current, choose, mode, phone, route }: Props) {
   }
   centers.forEach(([x, y], g) => {
     if (!list.some((p) => p.g === g)) return;
-    nodes.push({ id: 200 + g, x, y });
+    nodes.push({ id: people.length + g, x, y });
     const ps = visible.filter((p) => p.g === g);
     ps.forEach((p, i) => {
       const outer = i >= 10,
@@ -152,7 +167,7 @@ export function MapView({ list, current, choose, mode, phone, route }: Props) {
       // Reserve a clear strip for the community label below each hub.
       if (Math.abs(dx) < [95, 79, 70, 77, 57][g] && dy > 23 && dy < 72) dy = 72;
       nodes.push({ id: p.id, x: x + dx, y: y + dy });
-      edges.push([p.id, 200 + g]);
+      edges.push([p.id, people.length + g]);
     });
   });
   const byId = (id: number) => nodes.find((n) => n.id === id);
@@ -167,28 +182,37 @@ export function MapView({ list, current, choose, mode, phone, route }: Props) {
     if (!list.some((p) => p.id === a) || !list.some((p) => p.id === b)) return;
     if (byId(a) && byId(b)) edges.push([a, b]);
     else if (people[a].g !== people[b].g) {
-      const [u, v] = [200 + people[a].g, 200 + people[b].g].sort();
+      const [u, v] = [
+        people.length + people[a].g,
+        people.length + people[b].g,
+      ].sort();
       if (!aggregate.has(u + "," + v)) {
         aggregate.add(u + "," + v);
         edges.push([u, v]);
       }
     }
   });
-  if (current >= 0 && current < 200 && !phone) {
+  if (current >= 0 && current < people.length && !phone) {
     const p = people[current];
     const extra = [
-      ...Object.keys(p.ability).map((i) => 205 + Number(i)),
-      205 + p.goal,
-      245 + (current % 20),
+      ...Object.keys(p.ability).map(
+        (i) => people.length + groups.length + Number(i),
+      ),
+      people.length + groups.length + p.goal,
+      ...initiatives.flatMap((a, i) =>
+        a.members.includes(current)
+          ? [people.length + groups.length + 40 + i]
+          : [],
+      ),
     ];
-    extra.forEach((id, i) => {
+    Array.from(new Set(extra)).forEach((id, i) => {
       nodes.push({ id, x: 90 + i * 157, y: 502 });
       edges.push([current, id]);
     });
     rec.forEach((id) => {
       if (byId(id)) edges.push([current, id]);
     });
-  } else if (current >= 205 && !phone) {
+  } else if (current >= people.length + groups.length && !phone) {
     nodes.push({ id: current, x: 640, y: 514 });
     visible
       .filter((p) => related(current, p))
@@ -262,12 +286,13 @@ export function MapView({ list, current, choose, mode, phone, route }: Props) {
               (a, b) => Number(lit(a.id)) - Number(lit(b.id)) || a.id - b.id,
             )
             .map(({ id, x, y }) => {
-              const community = id >= 200 && id < 205,
-                Icon = icons[id - 200],
-                mentor = id < 50;
+              const community =
+                  id >= people.length && id < people.length + groups.length,
+                Icon = icons[id - people.length] || Network,
+                mentor = people[id]?.mentor;
               const label =
                 community ||
-                id >= 205 ||
+                id >= people.length + groups.length ||
                 current === id ||
                 (!expanded &&
                   !nodes.some(
@@ -308,13 +333,17 @@ export function MapView({ list, current, choose, mode, phone, route }: Props) {
                         strokeWidth={1.5}
                       />
                     </>
-                  ) : id >= 205 ? (
+                  ) : id >= people.length + groups.length ? (
                     <rect
                       x="-7"
                       y="-7"
                       width="14"
                       height="14"
-                      transform={id < 245 ? "rotate(45)" : ""}
+                      transform={
+                        id < people.length + groups.length + 40
+                          ? "rotate(45)"
+                          : ""
+                      }
                     />
                   ) : (
                     <>
@@ -351,7 +380,7 @@ export function MapView({ list, current, choose, mode, phone, route }: Props) {
       <div className="legend">
         {(phone
           ? ["Community"]
-          : expanded || list.length < 200
+          : expanded || list.length < people.length
             ? ["Community", "Mentor", "Engineer", "Skill", "Initiative"]
             : ["Community", "Mentor"]
         ).map((k) => (

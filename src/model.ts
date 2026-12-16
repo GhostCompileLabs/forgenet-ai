@@ -55,6 +55,7 @@ export function generate(seed = 42, reference = "2026-12-16") {
     const zone = random(4);
     return {
       id,
+      hours: 8 + (id % 13),
       g,
       mentor,
       dept,
@@ -78,6 +79,10 @@ export function generate(seed = 42, reference = "2026-12-16") {
     };
   });
   const assignments = seq(80).map((i) => ({
+    notes: "",
+    goal: people[50 + (i % 78)].goal,
+    frequency: "Monthly",
+    target: 90,
     mentor: i % 50,
     student: i < 78 ? 50 + i : 50 + i - 78,
     status: i < 78 ? "Active" : i === 78 ? "Reassigned" : "Completed",
@@ -90,6 +95,13 @@ export function generate(seed = 42, reference = "2026-12-16") {
     return {
       g,
       days,
+      title:
+        skills[focus[g][round % 8]] +
+        " · " +
+        ["Workshop", "Office hours", "Architecture review"][round % 3],
+      summary: "",
+      duration: 60,
+      skill: focus[g][round % 8],
       attendees: seq([31, 32, 35, 26, 18][g]).map(
         (j) => g + 5 * ((j + Math.floor(round / 4)) % 40),
       ),
@@ -137,7 +149,56 @@ export function generate(seed = 42, reference = "2026-12-16") {
     })),
   };
 }
-export const data = generate();
+import { saved, persist, type Snapshot } from "./store";
+export const categories = [
+  "Outstanding Mentor",
+  "Technical Knowledge Contributor",
+  "Cross-Team Collaboration",
+  "Emerging Technical Leader",
+  "Community Champion",
+  "Engineering Innovation Contributor",
+];
+const seed = generate();
+export const data: Snapshot = saved ?? {
+  ...seed,
+  communities: groups.map((name, lead) => ({
+    name,
+    lead,
+    objective: [
+      "Network reliability",
+      "Applied AI and evaluation",
+      "Cloud automation",
+      "Scalable data services",
+      "Secure engineering",
+    ][lead],
+    action: "",
+  })),
+  awards: seed.recognitions.map(({ session, person }, i) => ({
+    person,
+    category: categories[i % 6],
+    reason: "Led a technical session",
+    evidence: "Session " + (session + 1),
+    status: "Approved",
+  })),
+  teams: [],
+  history: [],
+  results: [],
+};
+groups.splice(0, groups.length, ...data.communities.map((c) => c.name));
+export const save = (event: string, fn: (s: Snapshot) => void) => {
+  const next = structuredClone(data);
+  fn(next);
+  return persist(next, event);
+};
+export function resetDemo() {
+  if (
+    prompt(
+      "Type RESET to restore the synthetic data and remove local edits.",
+    ) === "RESET"
+  )
+    void persist(data, "", true);
+}
+
 export const { people, assignments, sessions, pairs, initiatives } = data;
 export type Person = (typeof people)[number];
 export const graph = new UndirectedGraph();
@@ -152,16 +213,18 @@ export const load = (id: number) =>
   active.filter((a) => a.mentor === id).length;
 export const mentors = people.filter((p) => p.mentor);
 export const capacity = mentors.reduce((n, p) => n + p.cap, 0);
-export const utilization = Math.round((100 * active.length) / capacity);
+export const utilization = Math.round((100 * active.length) / (capacity || 1));
 export const health = groups.map((name, g) => {
-  const events = sessions.filter((e) => e.g === g),
+  const events = sessions.filter((e) => e.g === g && e.days >= 0),
     recent = events.filter((e) => e.days <= 60);
-  const count = new Set(recent.flatMap((e) => e.attendees)).size;
+  const count = new Set(
+    recent.flatMap((e) => e.attendees).filter((id) => people[id].g === g),
+  ).size;
   return {
     name,
     count,
     size: people.filter((p) => p.g === g).length,
-    days: Math.min(...events.map((e) => e.days)),
+    days: events.length ? Math.min(...events.map((e) => e.days)) : Infinity,
     events: recent.length,
   };
 });
@@ -201,6 +264,13 @@ function risk(
 ) {
   risks.push({ g, title, evidence, action, level });
 }
+if (people.some(isolated))
+  risk(
+    0,
+    "Isolated engineers",
+    people.filter(isolated).length + " without collaborators.",
+    "Pair new members with a project lead.",
+  );
 if (unique.length)
   risk(
     0,
@@ -214,8 +284,12 @@ health.forEach((h, g) => {
     risk(
       g,
       "Inactive community",
-      h.name + " last met " + h.days + " days ago.",
-      "Schedule a security review and invite the platform team.",
+      isFinite(h.days)
+        ? h.name + " last met " + h.days + " days ago."
+        : h.name + " has no session history.",
+      g === 4
+        ? "Schedule a security review and invite the platform team."
+        : "Schedule a technical session.",
       "Critical",
     );
 });
@@ -249,7 +323,7 @@ if (uncovered.length)
       " an available mentor.",
     "Recruit specialists for uncovered skills.",
   );
-export function recommend(p: Person) {
+export function recommend(p: Person, w = [35, 25, 15, 15, 10], limit = 5) {
   return mentors
     .filter(
       (m) =>
@@ -266,14 +340,14 @@ export function recommend(p: Person) {
         8 - Math.abs([-8, -5, 0, 8][m.zone] - [-8, -5, 0, 8][p.zone]),
       );
       const score =
-        (0.35 * shared.reduce((n, i) => n + m.ability[i] / 5, 0)) /
+        ((w[0] / 100) * shared.reduce((n, i) => n + m.ability[i] / 5, 0)) /
           Object.keys(p.ability).length +
-        (0.25 * (m.ability[p.goal] || 0)) / 5 +
-        0.15 * Math.min(1, Math.max(0, m.years - p.years) / 8) +
-        (0.15 * (1 - load(m.id) / m.cap) * overlap) / 8 +
-        0.1 * Number(p.dept !== m.dept);
+        ((w[1] / 100) * (m.ability[p.goal] || 0)) / 5 +
+        (w[2] / 100) * Math.min(1, Math.max(0, m.years - p.years) / 8) +
+        ((w[3] / 100) * (1 - load(m.id) / m.cap) * overlap) / 8 +
+        (w[4] / 100) * Number(p.dept !== m.dept);
       return { m, shared, overlap, score: Math.round(score * 100) };
     })
     .sort((a, b) => b.score - a.score)
-    .slice(0, 5);
+    .slice(0, limit);
 }

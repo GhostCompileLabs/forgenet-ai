@@ -45,5 +45,5 @@ with sync_playwright() as pw:
    p.locator('.filters .primary').click()
    assert p.locator('.node').count()>1
    p.locator('nav a').nth(1).click()
-   assert 'Not yet built in this iteration' in p.locator('main').inner_text()
+   p.get_by_text('New engineer',exact=True).wait_for()
   p.close()

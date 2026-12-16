@@ -16,7 +16,8 @@ import {
   health,
 } from "./model";
 it("reproduces the complete cohort", () => {
-  expect(generate(42)).toEqual(data);
+  expect(data).toMatchObject(generate(42));
+  expect(generate(42)).toEqual(generate(42));
   expect([
     people.length,
     mentors.length,

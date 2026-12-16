@@ -1,3 +1,4 @@
+import { Program } from "./Program";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -127,6 +128,9 @@ function App() {
       dialog.current?.showModal();
     } else dialog.current?.close();
   }, [search]);
+  useEffect(() => {
+    document.title = "ForgeNet AI | " + page;
+  }, [page]);
   if (page === "briefing") return <Briefing />;
   const link = (t: string) => (
     <a
@@ -182,9 +186,11 @@ function App() {
             <X />
           </button>
         </div>
-        {seq(265)
+        {seq(people.length + groups.length + 60)
           .filter((i) => title(i).toLowerCase().includes(term.toLowerCase()))
-          .sort((a, b) => Number(b >= 200) - Number(a >= 200))
+          .sort(
+            (a, b) => Number(b >= people.length) - Number(a >= people.length),
+          )
           .map((i) => (
             <button key={i} className="row" onClick={() => choose(i)}>
               {title(i)}
@@ -195,9 +201,12 @@ function App() {
       {page === tabs[0] ? (
         <Overview {...{ phone, current, choose }} />
       ) : (
-        <main>
-          <h1>{page}</h1>Not yet built in this iteration
-        </main>
+        <Program
+          key={page}
+          tab={tabs.indexOf(page)}
+          page={page}
+          choose={choose}
+        />
       )}
     </>
   );
@@ -251,7 +260,7 @@ function Overview({ phone, current, choose }: Context) {
         ][tests.indexOf(test)]),
   );
   const groupIds = groups
-    .map((_, i) => 200 + i)
+    .map((_, i) => people.length + i)
     .filter((i) => list.some((p) => related(i, p)));
   const rows = (
     section === "Communities"
@@ -261,8 +270,8 @@ function Overview({ phone, current, choose }: Context) {
         : section === "Mentors"
           ? list.filter((p) => p.mentor).map((p) => p.id)
           : section === "Skills"
-            ? seq(40).map((i) => 205 + i)
-            : seq(20).map((i) => 245 + i)
+            ? seq(40).map((i) => people.length + groups.length + i)
+            : seq(20).map((i) => people.length + groups.length + 40 + i)
   ).filter((i) => title(i).toLowerCase().includes(query.toLowerCase()));
   const n = values.filter(Boolean).length;
   function clear() {
@@ -431,7 +440,7 @@ function Overview({ phone, current, choose }: Context) {
                 {route.map(title).join(" → ")}
               </details>
               <div className="flex justify-between items-center">
-                <button onClick={clear}>Reset demo</button>
+                <button onClick={clear}>Clear filters</button>
                 <button
                   className="primary"
                   onClick={() => {
@@ -479,10 +488,10 @@ function Overview({ phone, current, choose }: Context) {
                         </button>
                       </td>
                       <td>
-                        {id < 200
+                        {id < people.length
                           ? people[id].years + " yr"
-                          : id < 205
-                            ? health[id - 200].count
+                          : id < people.length + groups.length
+                            ? health[id - people.length].count
                             : list.filter((p) => related(id, p)).length}
                       </td>
                       <td>
@@ -532,8 +541,8 @@ const tests = [
 ];
 function Inspector({ current: id, choose }: Context) {
   const p = people[id],
-    h = health[id - 200],
-    Icon = icons[id - 200] || UsersRound;
+    h = health[id - people.length],
+    Icon = icons[id - people.length] || UsersRound;
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement;
@@ -573,15 +582,19 @@ function Inspector({ current: id, choose }: Context) {
           </div>
           <dl>
             <dt>Community lead</dt>
-            <dd>{people[id - 200].name}</dd>
+            <dd>{people[data.communities[id - people.length].lead].name}</dd>
             <dt>Active members</dt>
             <dd>
               {h.count} / {h.size}
             </dd>
             <dt>Participation</dt>
-            <dd>{(h.count * 100) / h.size}%</dd>
+            <dd>
+              {h.size
+                ? Number(((h.count * 100) / h.size).toFixed(1)) + "%"
+                : "—"}
+            </dd>
             <dt>Last session</dt>
-            <dd>{h.days} days ago</dd>
+            <dd>{isFinite(h.days) ? h.days + " days ago" : "No sessions"}</dd>
             <dt>Sessions in 60 days</dt>
             <dd>{h.events}</dd>
           </dl>
@@ -599,13 +612,17 @@ function Inspector({ current: id, choose }: Context) {
               {p.cap - load(id)} mentor slots available
             </div>
           )}
-          {row(200 + p.g, "Community")}
+          {row(people.length + p.g, "Community")}
           <h3>Skills · level out of 5</h3>
           {Object.entries(p.ability).map(([s, n]) =>
-            row(205 + Number(s), String(n)),
+            row(people.length + groups.length + Number(s), String(n)),
           )}
-          {row(p.goal + 205, "Learning objective")}
-          {row(245 + (id % 20), "Initiative")}
+          {row(p.goal + (people.length + groups.length), "Learning objective")}
+          {initiatives.map(
+            (a, i) =>
+              a.members.includes(id) &&
+              row(people.length + groups.length + 40 + i, "Initiative"),
+          )}
           <h3>Mentorships</h3>
           {active
             .filter((a) => a.mentor === id || a.student === id)
@@ -637,8 +654,8 @@ function Inspector({ current: id, choose }: Context) {
           <h3>Collaboration</h3>
           <p>
             Degree measures direct connections (
-            {((100 * graph.degree(id)) / 199).toFixed(1)}%). Betweenness
-            measures paths that pass through this person (
+            {((100 * graph.degree(id)) / (people.length - 1)).toFixed(1)}%).
+            Betweenness measures paths that pass through this person (
             {(100 * centrality[id]).toFixed(2)}% of shortest paths).
           </p>
           {graph.neighbors(id).map((i) =>
@@ -657,9 +674,10 @@ function Inspector({ current: id, choose }: Context) {
           {members.map((v) =>
             row(
               v.id,
-              id >= 205 && id < 245
-                ? v.ability[id - 205]
-                  ? "Level " + v.ability[id - 205]
+              id >= people.length + groups.length &&
+                id < people.length + groups.length + 40
+                ? v.ability[id - (people.length + groups.length)]
+                  ? "Level " + v.ability[id - (people.length + groups.length)]
                   : "Learning objective"
                 : v.mentor
                   ? load(v.id) < v.cap
@@ -696,11 +714,18 @@ function Briefing() {
           {n === 1 ? (
             <>
               <div className="eyebrow">Leadership briefing</div>
-              <h1>Only one engineer has expert-level BGP skills.</h1>
+              <h1>
+                {experts(27).length === 1
+                  ? "Only one engineer has expert-level BGP skills."
+                  : "Engineering community health and capacity"}
+              </h1>
               <p>
                 The program has {members} active members and{" "}
-                {capacity - active.length} open mentoring slots. No available
-                mentor covers Border Gateway Protocol (BGP).
+                {capacity - active.length} open mentoring slots.{" "}
+                {!people.some(
+                  (p) => p.ability[27] >= 4 && p.cap > load(p.id),
+                ) &&
+                  "No available mentor covers Border Gateway Protocol (BGP)."}
               </p>
               <h2>Top three risks</h2>
               {risks.slice(0, 3).map((r) => (
@@ -713,16 +738,18 @@ function Briefing() {
                 </section>
               ))}
               <h2>Management actions</h2>
-              {[
-                "Approve time for a second engineer to document and test the BGP handoff.",
-                "Ask the security lead for a recurring session date this week.",
-                "Review overdue check-ins at the next program meeting.",
-              ].map((v, i) => (
-                <div className="action" key={v}>
-                  <b>0{i + 1}</b>
-                  {v}
-                </div>
-              ))}
+              {risks
+                .slice(0, 3)
+                .map(
+                  (r) =>
+                    people[data.communities[r.g].lead].name + " · " + r.action,
+                )
+                .map((v, i) => (
+                  <div className="action" key={v}>
+                    <b>0{i + 1}</b>
+                    {v}
+                  </div>
+                ))}
             </>
           ) : (
             <>
@@ -747,7 +774,7 @@ function Briefing() {
                       <td>
                         <span className={"badge " + r.level}>{r.level}</span>
                       </td>
-                      <td>{people[r.g].name}</td>
+                      <td>{people[data.communities[r.g].lead].name}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -767,8 +794,12 @@ function Briefing() {
                     <tr key={h.name}>
                       <td>{h.name}</td>
                       <td>{h.count}</td>
-                      <td>{(h.count * 100) / h.size}%</td>
-                      <td>{h.days}</td>
+                      <td>
+                        {h.size
+                          ? Number(((h.count * 100) / h.size).toFixed(1)) + "%"
+                          : "—"}
+                      </td>
+                      <td>{isFinite(h.days) ? h.days : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
